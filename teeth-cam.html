@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Teeth Scan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<meta name="description" content="Align and capture your teeth for dental analysis" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overscroll-behavior: none;
+  }
+
+  #root {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* Video */
+  #video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1); /* mirror for selfie feel */
+    transition: opacity 0.4s ease;
+    opacity: 0;
+  }
+  #video.active { opacity: 1; }
+
+  /* Fade panels */
+  .fade { position: absolute; pointer-events: none; z-index: 10; display: none; }
+  #root.camera-active .fade { display: block; }
+  .fade-top {
+    top: 0; left: 0; right: 0; height: 38%;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0) 100%);
+  }
+  .fade-bottom {
+    bottom: 0; left: 0; right: 0; height: 38%;
+    background: linear-gradient(to top, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0) 100%);
+  }
+  .fade-left {
+    top: 0; bottom: 0; left: 0; width: 18%;
+    background: linear-gradient(to right, rgba(0,0,0,0.70) 0%, rgba(0,0,0,0) 100%);
+  }
+  .fade-right {
+    top: 0; bottom: 0; right: 0; width: 18%;
+    background: linear-gradient(to left, rgba(0,0,0,0.70) 0%, rgba(0,0,0,0) 100%);
+  }
+
+  /* Alignment box */
+  #align-box {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 320px;
+    height: 160px;
+    z-index: 20;
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 10px;
+  }
+  #root.camera-active #align-box { display: flex; }
+
+  .corner {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-color: #fff;
+    border-style: solid;
+    border-width: 0;
+  }
+  .corner-tl { top: 0; left: 0; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 4px; }
+  .corner-tr { top: 0; right: 0; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 4px; }
+  .corner-bl { bottom: 0; left: 0; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 4px; }
+  .corner-br { bottom: 0; right: 0; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 4px; }
+
+  #guide-text {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: rgba(255,255,255,0.55);
+    text-transform: uppercase;
+    text-align: center;
+    user-select: none;
+    margin: 0;
+  }
+
+  /* Alignment status pill */
+  #align-indicator {
+    position: absolute;
+    top: calc(50% - 110px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    background: rgba(0,0,0,0.45);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 20px;
+    padding: 6px 14px;
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  #root.camera-active #align-indicator { display: flex; }
+
+  #align-dot {
+    display: block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 6px currentColor;
+    transition: background 0.3s;
+    background: #facc15;
+  }
+  #align-dot.aligned { background: #4ade80; }
+
+  #align-text {
+    font-size: 12px;
+    font-weight: 500;
+    color: #fff;
+    white-space: nowrap;
+  }
+
+  /* Brightness control */
+  #brightness-bar {
+    position: absolute;
+    bottom: calc(50% - 160px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: none;
+    align-items: center;
+    gap: 10px;
+  }
+  #root.camera-active #brightness-bar { display: flex; }
+
+  #brightness-icon { font-size: 18px; color: rgba(255,255,255,0.7); }
+
+  #brightness-slider {
+    width: 120px;
+    accent-color: #fff;
+    cursor: pointer;
+  }
+
+  /* Shutter button */
+  #capture-btn {
+    position: absolute;
+    bottom: 48px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.18);
+    border: 3px solid #fff;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.3s, transform 0.1s;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    padding: 0;
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  #root.camera-active #capture-btn { display: flex; }
+  #capture-btn.aligned { opacity: 1; cursor: pointer; }
+  #capture-btn:active.aligned { transform: translateX(-50%) scale(0.94); }
+
+  #capture-btn-inner {
+    display: block;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  /* Start / Error / Loading screens */
+  .start-screen {
+    position: relative;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 32px;
+    text-align: center;
+  }
+  .hidden { display: none !important; }
+
+  .start-icon { font-size: 56px; line-height: 1; }
+  .start-title {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #fff;
+    margin: 0;
+  }
+  .start-subtitle {
+    font-size: 15px;
+    color: rgba(255,255,255,0.6);
+    max-width: 280px;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  /* Spinner */
+  .spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid rgba(255,255,255,0.15);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Buttons */
+  .btn {
+    padding: 13px 32px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 600;
+    border: none;
+    cursor: pointer;
+    letter-spacing: 0.01em;
+    transition: opacity 0.15s;
+  }
+  .btn:active { opacity: 0.8; }
+  .btn-primary { background: #fff; color: #000; }
+  .btn-secondary {
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.2);
+  }
+
+  /* Captured preview */
+  #preview-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: #000;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 24px;
+  }
+  #preview-screen.visible { display: flex; }
+
+  #preview-label {
+    font-size: 13px;
+    color: rgba(255,255,255,0.5);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0;
+  }
+  #preview-image {
+    width: 100%;
+    max-width: 480px;
+    max-height: 60vh;
+    object-fit: contain;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  #preview-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div id="root">
+
+  <!-- CAMERA VIEW -->
+  <video id="video" autoplay playsinline muted></video>
+
+  <div class="fade fade-top"></div>
+  <div class="fade fade-bottom"></div>
+  <div class="fade fade-left"></div>
+  <div class="fade fade-right"></div>
+
+  <div id="align-box">
+    <span class="corner corner-tl"></span>
+    <span class="corner corner-tr"></span>
+    <span class="corner corner-bl"></span>
+    <span class="corner corner-br"></span>
+    <p id="guide-text">Open mouth slightly &amp; align teeth</p>
+  </div>
+
+  <div id="align-indicator">
+    <span id="align-dot"></span>
+    <span id="align-text">Positioning…</span>
+  </div>
+
+  <div id="brightness-bar">
+    <span id="brightness-icon">☀</span>
+    <input id="brightness-slider" type="range" min="50" max="160" value="100" />
+  </div>
+
+  <button id="capture-btn" aria-label="Capture photo">
+    <span id="capture-btn-inner"></span>
+  </button>
+
+  <!-- IDLE -->
+  <div id="idle-screen" class="start-screen">
+    <div class="start-icon">🦷</div>
+    <h1 class="start-title">Teeth Scan</h1>
+    <p class="start-subtitle">Align your teeth inside the frame for a clear photo</p>
+    <button id="open-camera-btn" class="btn btn-primary">Open Camera</button>
+  </div>
+
+  <!-- LOADING -->
+  <div id="loading-screen" class="start-screen hidden">
+    <div class="spinner"></div>
+    <p class="start-subtitle">Starting camera…</p>
+  </div>
+
+  <!-- ERROR -->
+  <div id="error-screen" class="start-screen hidden">
+    <div class="start-icon">⚠️</div>
+    <p id="error-msg" class="start-subtitle" style="color:#f87171; margin-bottom:24px;"></p>
+    <button id="retry-btn" class="btn btn-primary">Try Again</button>
+  </div>
+
+  <!-- CAPTURED PREVIEW -->
+  <div id="preview-screen">
+    <p id="preview-label">📷 Captured</p>
+    <img id="preview-image" alt="Captured teeth" />
+    <div id="preview-actions">
+      <button id="retake-btn" class="btn btn-secondary">↩ Retake</button>
+      <button id="download-btn" class="btn btn-primary">↓ Save Photo</button>
+    </div>
+  </div>
+
+  <canvas id="canvas" style="display:none;"></canvas>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---- State ----
+  var status = "idle"; // idle | loading | active | error | captured
+  var stream = null;
+  var isAligned = false;
+  var alignCheckInterval = null;
+  var capturedDataUrl = null;
+
+  // ---- Elements ----
+  var root = document.getElementById("root");
+  var video = document.getElementById("video");
+  var canvas = document.getElementById("canvas");
+
+  var idleScreen = document.getElementById("idle-screen");
+  var loadingScreen = document.getElementById("loading-screen");
+  var errorScreen = document.getElementById("error-screen");
+  var errorMsgEl = document.getElementById("error-msg");
+  var previewScreen = document.getElementById("preview-screen");
+  var previewImage = document.getElementById("preview-image");
+
+  var openCameraBtn = document.getElementById("open-camera-btn");
+  var retryBtn = document.getElementById("retry-btn");
+  var retakeBtn = document.getElementById("retake-btn");
+  var downloadBtn = document.getElementById("download-btn");
+  var captureBtn = document.getElementById("capture-btn");
+
+  var alignDot = document.getElementById("align-dot");
+  var alignText = document.getElementById("align-text");
+  var brightnessSlider = document.getElementById("brightness-slider");
+
+  // ---- View rendering ----
+  function render() {
+    idleScreen.classList.toggle("hidden", status !== "idle");
+    loadingScreen.classList.toggle("hidden", status !== "loading");
+    errorScreen.classList.toggle("hidden", status !== "error");
+    previewScreen.classList.toggle("visible", status === "captured");
+
+    root.classList.toggle("camera-active", status === "active");
+    video.classList.toggle("active", status === "active");
+
+    // hide the whole camera view (video + overlays + start screens) behind preview
+    var cameraViewVisible = status !== "captured";
+    video.style.display = cameraViewVisible ? "" : "none";
+  }
+
+  function setStatus(next) {
+    status = next;
+    render();
+  }
+
+  // ---- Camera ----
+  function startCamera() {
+    setStatus("loading");
+    errorMsgEl.textContent = "";
+
+    if (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null;
+    }
+
+    // Mobile browsers only expose getUserMedia on secure origins
+    // (https://, or localhost on desktop). Over plain http:// on a
+    // phone (e.g. an IP address like http://192.168.x.x:3000),
+    // navigator.mediaDevices is undefined here.
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      errorMsgEl.textContent =
+        "Camera access requires a secure connection (HTTPS). If you're testing on your phone via a local IP or plain http://, that's why this is failing — desktop browsers are lenient about this, mobile browsers are not.";
+      setStatus("error");
+      return;
+    }
+
+    var constraints = {
+      video: {
+        facingMode: "user", // front / selfie camera
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    };
+
+    navigator.mediaDevices.getUserMedia(constraints)
+      .then(function (mediaStream) {
+        stream = mediaStream;
+        video.srcObject = stream;
+        video.onloadedmetadata = function () {
+          video.play();
+          setStatus("active");
+          startAlignmentCheck();
+        };
+      })
+      .catch(function (error) {
+        console.error("getUserMedia failed:", error && error.name, error && error.message, error);
+
+        if (error && error.name === "NotAllowedError") {
+          errorMsgEl.textContent = "Camera permission denied. Please allow camera access and try again.";
+        } else if (error && error.name === "NotFoundError") {
+          errorMsgEl.textContent = "No camera found on this device.";
+        } else if (error && error.name === "NotReadableError") {
+          errorMsgEl.textContent = "Camera is already in use by another app. Close other apps using the camera and try again.";
+        } else if (error && error.name === "OverconstrainedError") {
+          errorMsgEl.textContent = "Your camera doesn't support the requested settings.";
+        } else if (error && error.name === "SecurityError") {
+          errorMsgEl.textContent = "Camera access is blocked because this page isn't served over HTTPS.";
+        } else {
+          errorMsgEl.textContent =
+            "Could not start camera (" + (error && error.name || "Error") + ": " + (error && error.message || "unknown") + "). Please try again.";
+        }
+        setStatus("error");
+      });
+  }
+
+  // Simulated alignment detection (swap for real face/mouth detection later)
+  function startAlignmentCheck() {
+    if (alignCheckInterval) clearInterval(alignCheckInterval);
+    isAligned = false;
+    updateAlignmentUI();
+    var ticks = 0;
+    alignCheckInterval = setInterval(function () {
+      ticks++;
+      if (ticks > 4) {
+        isAligned = true;
+        updateAlignmentUI();
+      }
+    }, 500);
+  }
+
+  function updateAlignmentUI() {
+    alignDot.classList.toggle("aligned", isAligned);
+    alignText.textContent = isAligned ? "Hold still — ready to capture" : "Positioning…";
+    captureBtn.classList.toggle("aligned", isAligned);
+  }
+
+  function capturePhoto() {
+    if (!isAligned) return;
+    if (!video.videoWidth || !video.videoHeight) return;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Mirror the image (selfie camera is mirrored in preview)
+    ctx.save();
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+    ctx.restore();
+
+    capturedDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    previewImage.src = capturedDataUrl;
+    setStatus("captured");
+
+    if (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+    }
+  }
+
+  function retake() {
+    capturedDataUrl = null;
+    isAligned = false;
+    startCamera();
+  }
+
+  function downloadImage() {
+    if (!capturedDataUrl) return;
+    var a = document.createElement("a");
+    a.href = capturedDataUrl;
+    a.download = "teeth-scan-" + Date.now() + ".jpg";
+    a.click();
+  }
+
+  // ---- Events ----
+  openCameraBtn.addEventListener("click", startCamera);
+  retryBtn.addEventListener("click", startCamera);
+  retakeBtn.addEventListener("click", retake);
+  downloadBtn.addEventListener("click", downloadImage);
+  captureBtn.addEventListener("click", capturePhoto);
+
+  brightnessSlider.addEventListener("input", function () {
+    video.style.filter = "brightness(" + brightnessSlider.value + "%)";
+  });
+
+  window.addEventListener("beforeunload", function () {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    if (alignCheckInterval) clearInterval(alignCheckInterval);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
